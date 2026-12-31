@@ -54,6 +54,8 @@ input{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:0;border-r
 <svg id="map" viewBox="-50 0 410 582" aria-label="Sơ đồ bàn"></svg>
 <div class="btns" style="margin-top:0"><button id="move">🔒 Sắp xếp bàn</button><button id="copy">Chép vị trí</button></div>
 <h2>Booking hôm nay</h2>
+<div class="btns" style="margin:0 0 8px"><button id="link">Kết nối Google Sheet</button></div>
+<div id="stat" style="font-size:12px;margin-bottom:8px;color:#8a6f66"></div>
 <input id="find" placeholder="Tìm tên, 4 số cuối hoặc mã bàn" style="margin-bottom:8px">
 <div id="list"></div>
 <div class="btns"><button id="paste" class="main">Dán danh sách</button><button id="imp">Nhập file</button><input id="file" type="file" hidden></div>
@@ -142,15 +144,44 @@ function draw(){
   $('sum').innerHTML=[['Bàn trống',n('')],['Chờ đến',db.book.filter(b=>b.st==='res').length],['Bàn có khách',n('busy')],['Khách đang ngồi',sit]].map(([k,v])=>`<div><b>${v}</b>${k}</div>`).join('');
   drawList();
 }
-const card=(b,i)=>`<div class="row" style="${b.st==='done'?'opacity:.5':b.st==='busy'?'border-left:6px solid #b8433a':''}"><b>${esc(b.time)} · ${esc(b.tables.join('+'))}</b> · ${esc(b.name||'Khách lẻ')} ${b.phone?'('+esc(b.phone)+')':''} · ${esc(b.pax)} khách<br><small>${label[b.st]}${b.in?' · vào '+esc(b.in):''}${b.out?' · ra '+esc(b.out):''}${b.dep?' · cọc '+esc(b.dep):''}${b.off?' · giảm '+esc(b.off):''} ${esc(b.note)}</small><div class="btns" style="margin-top:6px">${b.st==='res'?`<button class="main" data-k="${b.k}" data-do="in">Check-in</button>`:b.st==='busy'?`<button class="main" data-k="${b.k}" data-do="out">Trả bàn</button>`:`<button data-k="${b.k}" data-do="in">Mở lại</button>`}<button data-k="${b.k}" data-do="edit">Sửa</button><button data-k="${b.k}" data-do="del">Huỷ</button></div></div>`;
+const card=(b,i)=>`<div class="row" style="${b.st==='done'?'opacity:.5':b.st==='busy'?'border-left:6px solid #b8433a':''}"><b>${esc(b.time)} · ${esc(b.tables.join('+'))}</b> · ${esc(b.name||'Khách lẻ')} ${b.phone?'('+esc(b.phone)+')':''} · ${esc(b.pax)} khách<br><small>${label[b.st]}${b.in?' · vào '+esc(b.in):''}${b.out?' · ra '+esc(b.out):''}${b.dep?' · cọc '+esc(b.dep):''}${b.off?' · giảm '+esc(b.off):''} ${esc(b.note)}</small><div class="btns" style="margin-top:6px">${b.st==='res'?`<button class="main" data-k="${esc(b.k)}" data-do="in">Check-in</button>`:b.st==='busy'?`<button class="main" data-k="${esc(b.k)}" data-do="out">Trả bàn</button>`:`<button data-k="${esc(b.k)}" data-do="in">Mở lại</button>`}<button data-k="${esc(b.k)}" data-do="edit">Sửa</button><button data-k="${esc(b.k)}" data-do="del">Huỷ</button></div></div>`;
 function drawList(){
   const q=$('find').value.trim().toLowerCase();
   const rows=db.book.filter(b=>!q||(b.name+' '+b.phone+' '+b.tables.join('+')).toLowerCase().includes(q)).sort((a,b)=>(a.st==='done')-(b.st==='done')||byTime(a,b));
   $('list').innerHTML=rows.map(card).join('')||'<div class="row">Chưa có booking.</div>';
 }
-function save(){
+function store(){
   try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('Không lưu được trên máy này.')}
-  draw();
+}
+function save(){store();draw();sync()}
+// đồng bộ Google Sheet: gửi phần đã đổi, nhận lại toàn bộ booking hôm nay
+const today=()=>new Date().toLocaleDateString('sv-SE');
+const FIELDS=['k','date','tables','name','phone','pax','time','note','dep','off','st','in','out'];
+const pack=b=>Object.fromEntries(FIELDS.map(f=>[f,f==='tables'?b.tables.join('+'):String(b[f]??'')]));
+let busy=false,again=false;
+async function sync(){
+  if(!db.sync)return;
+  if(busy){again=true;return}
+  busy=true;
+  try{
+    const day=today(), sent=db.sent||{}, now={};
+    db.book.forEach(b=>{b.date||=day; if(b.date===day)now[b.k]=JSON.stringify(pack(b))});
+    const ups=Object.keys(now).filter(k=>now[k]!==sent[k]).map(k=>JSON.parse(now[k]));
+    for(const k in sent)if(!(k in now)&&JSON.parse(sent[k]).date===day)ups.push({k,st:'deleted'});
+    const res=await(await fetch(db.sync.url,{method:'POST',body:JSON.stringify({code:db.sync.code,date:day,ups})})).json();
+    if(res.error)throw new Error(res.error);
+    // có thao tác mới trong lúc chờ thì giữ lại, gửi ở lượt sau
+    const changed=db.book.some(b=>b.date===day&&now[b.k]!==JSON.stringify(pack(b)))||Object.keys(now).some(k=>!db.book.some(b=>String(b.k)===k));
+    if(changed)again=true;
+    else{
+      db.book=res.book.map(b=>({...b,tables:b.tables.split('+'),pax:+b.pax}));
+      db.sent=Object.fromEntries(db.book.map(b=>[b.k,JSON.stringify(pack(b))]));
+      store(); if(!drag)draw(); if($('dlg').open)drawDialog();
+    }
+    $('stat').textContent='Đã đồng bộ lúc '+hm();
+  }catch(e){$('stat').textContent='Chưa đồng bộ được: '+e.message}
+  busy=false;
+  if(again){again=false;sync()}
 }
 // kéo bàn để sắp xếp
 const pt=e=>new DOMPoint(e.clientX,e.clientY).matrixTransform($('map').getScreenCTM().inverse());
@@ -234,7 +265,7 @@ $('dlg').onclick=e=>{
     const list=tables($('table').value);
     if(!list.length||list.some(id=>!T.some(t=>t[0]===id)))return alert('Mã bàn không có trên sơ đồ.');
     let b=db.book.find(b=>b.k===edit);
-    if(!b){b={k:Date.now(),st:'res',in:'',out:''};db.book.push(b)}
+    if(!b){b={k:Date.now()+'-'+Math.random().toString(36).slice(2,6),date:today(),st:'res',in:'',out:''};db.book.push(b)}
     Object.assign(b,{tables:list,name:$('name').value.trim(),phone:$('phone').value.trim(),note:$('note').value.trim(),dep:$('dep').value.trim(),off:$('off').value.trim(),pax:Math.max(1,+$('pax').value||1),time:$('time').value||hm()});
     if(a==='busy'&&b.st!=='busy')checkIn(b);
   }
@@ -245,9 +276,9 @@ function addBooking(data){
   let added=0;
   data.rows.forEach(([code,name,phone,pax,time,note,dep='',off=''])=>{
     const id=[data.date,code,name,phone,time].join('|');
-    if(db.seen.includes(id))return;
+    if(db.seen.includes(id)||db.book.some(b=>b.k===id))return;
     db.seen.push(id); added++;
-    db.book.push({k:Date.now()+added,tables:tables(code),name,phone,pax,time,note,dep,off,st:'res',in:'',out:''});
+    db.book.push({k:id,date:data.date,tables:tables(code),name,phone,pax,time,note,dep,off,st:'res',in:'',out:''});
   });
   return added;
 }
@@ -274,7 +305,7 @@ $('pno').onclick=()=>$('pdlg').close();
 $('pok').onclick=()=>{
   const rows=[],bad=[];
   for(const l of $('ptext').value.split('\n').filter(l=>l.trim())){const r=parseLine(l);r?rows.push(r):bad.push(l)}
-  const n=addBooking({date:new Date().toLocaleDateString('sv-SE'),rows}); save();
+  const n=addBooking({date:today(),rows}); save();
   $('ptext').value=bad.join('\n');
   alert('Đã thêm '+n+' booking.'+(bad.length?' Còn '+bad.length+' dòng chưa đọc được, mời sửa lại.':''));
   if(!bad.length)$('pdlg').close();
@@ -296,8 +327,20 @@ $('csv').onclick=()=>{
   a.download='checkin-'+new Date().toLocaleDateString('sv-SE')+'.csv';
   a.click();
 };
-$('reset').onclick=()=>{if(unlock()&&confirm('Xoá toàn bộ khách và trạng thái bàn trên máy này?')){db.book=[];save()}};
-if(window.BOOKING&&addBooking(window.BOOKING))save(); else draw();
+$('reset').onclick=()=>{if(unlock()&&confirm(db.sync?'Huỷ toàn bộ booking hôm nay trên TẤT CẢ các máy?':'Xoá toàn bộ khách và trạng thái bàn trên máy này?')){db.book=[];save()}};
+$('link').onclick=()=>{
+  if(!unlock())return;
+  const url=prompt('Dán link Ứng dụng web (https://script.google.com/...):',db.sync?.url||'');
+  if(url===null)return;
+  if(!url.trim()){delete db.sync;delete db.sent;store();$('stat').textContent='Đã ngắt Google Sheet.';return}
+  if(!url.startsWith('https://script.google.com/'))return alert('Link không đúng.');
+  const code=prompt('Mã kết nối (CODE trong Apps Script):');
+  if(!code)return;
+  db.sync={url:url.trim(),code}; delete db.sent; save();
+};
+setInterval(()=>{if(!document.hidden)sync()},10000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+if(window.BOOKING&&addBooking(window.BOOKING))save(); else{draw();sync()}
 </script>
 </body>
 </html>
