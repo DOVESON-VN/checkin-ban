@@ -168,7 +168,7 @@ async function sync(){
     db.book.forEach(b=>{b.date||=day; if(b.date===day)now[b.k]=JSON.stringify(pack(b))});
     const ups=Object.keys(now).filter(k=>now[k]!==sent[k]).map(k=>JSON.parse(now[k]));
     for(const k in sent)if(!(k in now)&&JSON.parse(sent[k]).date===day)ups.push({k,st:'deleted'});
-    const res=await(await fetch(db.sync.url,{method:'POST',body:JSON.stringify({code:db.sync.code,date:day,ups})})).json();
+    const res=await(await fetch(db.sync.url,{method:'POST',body:JSON.stringify({date:day,ups})})).json();
     if(res.error)throw new Error(res.error);
     // có thao tác mới trong lúc chờ thì giữ lại, gửi ở lượt sau
     const changed=db.book.some(b=>b.date===day&&now[b.k]!==JSON.stringify(pack(b)))||Object.keys(now).some(k=>!db.book.some(b=>String(b.k)===k));
@@ -334,12 +334,19 @@ $('link').onclick=()=>{
   if(url===null)return;
   if(!url.trim()){delete db.sync;delete db.sent;store();$('stat').textContent='Đã ngắt Google Sheet.';return}
   if(!url.startsWith('https://script.google.com/'))return alert('Link không đúng.');
-  const code=prompt('Mã kết nối (CODE trong Apps Script):');
-  if(!code)return;
-  db.sync={url:url.trim(),code}; delete db.sent; save();
+  db.sync={url:url.trim()}; delete db.sent; save();
 };
 setInterval(()=>{if(!document.hidden)sync()},10000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+// link riêng cho nhân viên: ...#k=<mã triển khai> -> tự nối Google Sheet, không phải gõ gì
+function fromLink(){
+  const m=location.hash.match(/^#k=([\w-]{20,})$/); if(!m)return;
+  const url='https://script.google.com/macros/s/'+m[1]+'/exec';
+  if(db.sync?.url!==url){db.sync={url};delete db.sent;store()}
+  history.replaceState(null,'',location.pathname+location.search);
+}
+addEventListener('hashchange',()=>{fromLink();sync()});
+fromLink();
 if(window.BOOKING&&addBooking(window.BOOKING))save(); else{draw();sync()}
 </script>
 </body>
