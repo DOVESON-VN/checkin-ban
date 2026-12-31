@@ -66,10 +66,12 @@ input{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:0;border-r
 <div id="rows"></div>
 <h4 id="formTitle" style="margin:12px 0 0"></h4>
 <label>Tên khách<input id="name" autocomplete="off"></label>
-<label>SĐT (hoặc 4 số cuối)<input id="phone" type="tel" autocomplete="off"></label>
+<label>4 số cuối SĐT<input id="phone" type="tel" autocomplete="off"></label>
 <label>Số khách<input id="pax" type="number" min="1" inputmode="numeric"></label>
 <label>Giờ<input id="time" type="time"></label>
 <label>Bàn (ghép bàn: T1+T2)<input id="table" autocomplete="off"></label>
+<label>Tiền cọc<input id="dep" inputmode="numeric" autocomplete="off"></label>
+<label>Giảm giá<input id="off" autocomplete="off"></label>
 <label>Ghi chú<input id="note" autocomplete="off"></label>
 <div class="btns"><button class="main" data-a="busy">Check-in</button><button data-a="res">Lưu đặt trước</button></div>
 <div class="btns"><button data-a="close">Đóng</button></div>
@@ -133,7 +135,7 @@ function draw(){
   $('sum').innerHTML=[['Bàn trống',n('')],['Chờ đến',db.book.filter(b=>b.st==='res').length],['Bàn có khách',n('busy')],['Khách đang ngồi',sit]].map(([k,v])=>`<div><b>${v}</b>${k}</div>`).join('');
   drawList();
 }
-const card=(b,i)=>`<div class="row" style="${b.st==='done'?'opacity:.5':b.st==='busy'?'border-left:6px solid #b8433a':''}"><b>${esc(b.time)} · ${esc(b.tables.join('+'))}</b> · ${esc(b.name||'Khách lẻ')} ${b.phone?'('+esc(b.phone)+')':''} · ${esc(b.pax)} khách<br><small>${label[b.st]}${b.in?' · vào '+esc(b.in):''}${b.out?' · ra '+esc(b.out):''} ${esc(b.note)}</small><div class="btns" style="margin-top:6px">${b.st==='res'?`<button class="main" data-k="${b.k}" data-do="in">Check-in</button>`:b.st==='busy'?`<button class="main" data-k="${b.k}" data-do="out">Trả bàn</button>`:`<button data-k="${b.k}" data-do="in">Mở lại</button>`}<button data-k="${b.k}" data-do="edit">Sửa</button><button data-k="${b.k}" data-do="del">Huỷ</button></div></div>`;
+const card=(b,i)=>`<div class="row" style="${b.st==='done'?'opacity:.5':b.st==='busy'?'border-left:6px solid #b8433a':''}"><b>${esc(b.time)} · ${esc(b.tables.join('+'))}</b> · ${esc(b.name||'Khách lẻ')} ${b.phone?'('+esc(b.phone)+')':''} · ${esc(b.pax)} khách<br><small>${label[b.st]}${b.in?' · vào '+esc(b.in):''}${b.out?' · ra '+esc(b.out):''}${b.dep?' · cọc '+esc(b.dep):''}${b.off?' · giảm '+esc(b.off):''} ${esc(b.note)}</small><div class="btns" style="margin-top:6px">${b.st==='res'?`<button class="main" data-k="${b.k}" data-do="in">Check-in</button>`:b.st==='busy'?`<button class="main" data-k="${b.k}" data-do="out">Trả bàn</button>`:`<button data-k="${b.k}" data-do="in">Mở lại</button>`}<button data-k="${b.k}" data-do="edit">Sửa</button><button data-k="${b.k}" data-do="del">Huỷ</button></div></div>`;
 function drawList(){
   const q=$('find').value.trim().toLowerCase();
   const rows=db.book.filter(b=>!q||(b.name+' '+b.phone+' '+b.tables.join('+')).toLowerCase().includes(q)).sort((a,b)=>(a.st==='done')-(b.st==='done')||byTime(a,b));
@@ -170,7 +172,7 @@ $('copy').onclick=()=>{
 function fill(b){
   edit=b?.k||null;
   $('formTitle').textContent=b?'Sửa booking':'Thêm khách mới';
-  $('name').value=b?.name||''; $('phone').value=b?.phone||''; $('note').value=b?.note||'';
+  $('name').value=b?.name||''; $('phone').value=b?.phone||''; $('note').value=b?.note||''; $('dep').value=b?.dep||''; $('off').value=b?.off||'';
   $('pax').value=b?.pax||2; $('time').value=b?.time||hm(); $('table').value=b?b.tables.join('+'):cur;
 }
 function drawDialog(){
@@ -213,7 +215,7 @@ $('dlg').onclick=e=>{
     if(!list.length||list.some(id=>!T.some(t=>t[0]===id)))return alert('Mã bàn không có trên sơ đồ.');
     let b=db.book.find(b=>b.k===edit);
     if(!b){b={k:Date.now(),st:'res',in:'',out:''};db.book.push(b)}
-    Object.assign(b,{tables:list,name:$('name').value.trim(),phone:$('phone').value.trim(),note:$('note').value.trim(),pax:Math.max(1,+$('pax').value||1),time:$('time').value||hm()});
+    Object.assign(b,{tables:list,name:$('name').value.trim(),phone:$('phone').value.trim(),note:$('note').value.trim(),dep:$('dep').value.trim(),off:$('off').value.trim(),pax:Math.max(1,+$('pax').value||1),time:$('time').value||hm()});
     if(a==='busy'&&b.st!=='busy')checkIn(b);
   }
   $('dlg').close(); save();
@@ -221,11 +223,11 @@ $('dlg').onclick=e=>{
 // nhập booking: mỗi dòng chỉ thêm một lần
 function addBooking(data){
   let added=0;
-  data.rows.forEach(([code,name,phone,pax,time,note])=>{
+  data.rows.forEach(([code,name,phone,pax,time,note,dep='',off=''])=>{
     const id=[data.date,code,name,phone,time].join('|');
     if(db.seen.includes(id))return;
     db.seen.push(id); added++;
-    db.book.push({k:Date.now()+added,tables:tables(code),name,phone,pax,time,note,st:'res',in:'',out:''});
+    db.book.push({k:Date.now()+added,tables:tables(code),name,phone,pax,time,note,dep,off,st:'res',in:'',out:''});
   });
   return added;
 }
@@ -240,7 +242,7 @@ $('file').onchange=async()=>{
 };
 $('csv').onclick=()=>{
   const q=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
-  const rows=[['Bàn','Tên','SĐT','Số khách','Giờ đặt','Trạng thái','Giờ vào','Giờ ra','Ghi chú'],...[...db.book].sort(byTime).map(b=>[b.tables.join('+'),b.name,b.phone,b.pax,b.time,label[b.st],b.in,b.out,b.note])];
+  const rows=[['Bàn','Tên','SĐT','Số khách','Giờ đặt','Trạng thái','Giờ vào','Giờ ra','Tiền cọc','Giảm giá','Ghi chú'],...[...db.book].sort(byTime).map(b=>[b.tables.join('+'),b.name,b.phone,b.pax,b.time,label[b.st],b.in,b.out,b.dep,b.off,b.note])];
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));
   a.download='checkin-'+new Date().toLocaleDateString('sv-SE')+'.csv';
