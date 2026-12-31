@@ -56,10 +56,17 @@ input{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:0;border-r
 <h2>Booking hôm nay</h2>
 <input id="find" placeholder="Tìm tên, 4 số cuối hoặc mã bàn" style="margin-bottom:8px">
 <div id="list"></div>
-<div class="btns"><button id="imp">Nhập booking</button><input id="file" type="file" hidden></div>
+<div class="btns"><button id="paste" class="main">Dán danh sách</button><button id="imp">Nhập file</button><input id="file" type="file" hidden></div>
 <div class="btns"><button id="csv">Xuất file CSV</button><button id="reset">🔒 Xoá hết, qua ngày mới</button></div>
 </main>
 <button id="add" class="main">+ Thêm khách mới</button>
+
+<dialog id="pdlg">
+<h3>Dán danh sách booking</h3>
+<p style="font-size:13px;margin:0 0 8px">Mỗi khách một dòng, ví dụ:<br><b>T1 Lan (1234) 4pax 20h30</b></p>
+<textarea id="ptext" rows="10" style="width:100%;font:inherit;font-size:16px;border:0;border-radius:10px;padding:10px"></textarea>
+<div class="btns"><button class="main" id="pok">Nhập</button><button id="pno">Đóng</button></div>
+</dialog>
 
 <dialog id="dlg">
 <h3 id="title"></h3>
@@ -243,6 +250,34 @@ function addBooking(data){
   });
   return added;
 }
+// đọc từng dòng kiểu "T1 Lan (1234) 4pax 20h30 R1 giảm 10% cọc 500k"
+function parseLine(line){
+  let s=' '+line.normalize('NFC')+' ';
+  const take=re=>{const m=s.match(re);if(m)s=s.replace(m[0],' ');return m};
+  take(/^\s*\d{1,2}[.)]?\s+(?=[NT]\d)/i);
+  const code=take(/^\s*([NT]\d+(?:\+[NT]\d+)*)/i);
+  const off=take(/giảm(?:\s*giá)?\s*(\d+\s*%)/i), dep=take(/cọc\s*([\d.,]+\s*(?:k|tr|đ)?)(?![\p{L}\d])/iu);
+  const kids=take(/(\d+)\s*lớn\s*\+\s*(\d+)\s*bé/i), pax=kids?null:take(/(\d+)\s*(?:pax|khách|người)/i);
+  const time=take(/(?<!\d)([01]?\d|2[0-3])\s*[h:]\s*([0-5]\d)?(?![\p{L}\d])/iu);
+  const phone=take(/\(\s*(\d{4})\s*\)/)||take(/(?<!\d)(\d{4})(?!\d)/);
+  const round=take(/\(?\s*\b(R\d)\b\s*\)?/i);
+  if(!code||!time||!(pax||kids))return null;
+  const list=tables(code[1]);
+  if(list.some(id=>!T.some(t=>t[0]===id)))return null;
+  return [code[1].toUpperCase(),s.replace(/[,;|()]/g,' ').replace(/\s+/g,' ').trim(),phone?phone[1]:'',
+    kids?+kids[1]+ +kids[2]:+pax[1],time[1].padStart(2,'0')+':'+(time[2]||'00'),
+    [round&&round[1].toUpperCase(),kids&&kids[0]].filter(Boolean).join(' · '),dep?dep[1]:'',off?off[1]:''];
+}
+$('paste').onclick=()=>$('pdlg').showModal();
+$('pno').onclick=()=>$('pdlg').close();
+$('pok').onclick=()=>{
+  const rows=[],bad=[];
+  for(const l of $('ptext').value.split('\n').filter(l=>l.trim())){const r=parseLine(l);r?rows.push(r):bad.push(l)}
+  const n=addBooking({date:new Date().toLocaleDateString('sv-SE'),rows}); save();
+  $('ptext').value=bad.join('\n');
+  alert('Đã thêm '+n+' booking.'+(bad.length?' Còn '+bad.length+' dòng chưa đọc được, mời sửa lại.':''));
+  if(!bad.length)$('pdlg').close();
+};
 $('imp').onclick=()=>$('file').click();
 $('file').onchange=async()=>{
   try{
