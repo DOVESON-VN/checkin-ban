@@ -69,7 +69,7 @@ input{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:0;border-r
 </dialog>
 
 <dialog id="dlg">
-<h3 id="title"></h3>
+<h3 id="title" tabindex="-1" autofocus></h3>
 <div id="rows"></div>
 <h4 id="formTitle" style="margin:12px 0 0"></h4>
 <label>Tên khách<input id="name" autocomplete="off"></label>
@@ -196,7 +196,7 @@ function fill(b){
 }
 function drawDialog(){
   $('title').textContent='Bàn '+cur;
-  $('rows').innerHTML=onTable(cur).map(card).join('')||'<div>Bàn chưa có booking.</div>';
+  $('rows').innerHTML=onTable(cur).map(card).join('')||(db.book.length?'<div>Bàn chưa có booking.</div>':'<div class="row">Máy này <b>chưa nhập danh sách booking</b>.<div class="btns"><button class="main" data-a="import">Dán danh sách</button></div></div>');
 }
 $('map').onclick=e=>{
   if(moving)return;
@@ -229,6 +229,7 @@ $('find').oninput=drawList;
 $('dlg').onclick=e=>{
   if(act(e))return;
   const a=e.target.dataset.a; if(!a)return;
+  if(a==='import'){$('dlg').close();$('pdlg').showModal();return}
   if(a!=='close'){
     const list=tables($('table').value);
     if(!list.length||list.some(id=>!T.some(t=>t[0]===id)))return alert('Mã bàn không có trên sơ đồ.');
