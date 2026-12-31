@@ -52,12 +52,12 @@ input{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:0;border-r
 <div id="legend"><span><i style="background:var(--red)"></i>Có khách</span><span><i style="background:var(--mid)"></i>Đã đặt</span><span><i style="background:var(--soft)"></i>Trống</span></div>
 <div id="sum"></div>
 <svg id="map" viewBox="-50 0 410 582" aria-label="Sơ đồ bàn"></svg>
-<div class="btns" style="margin-top:0"><button id="move">Sắp xếp bàn</button><button id="copy">Chép vị trí</button></div>
+<div class="btns" style="margin-top:0"><button id="move">🔒 Sắp xếp bàn</button><button id="copy">Chép vị trí</button></div>
 <h2>Booking hôm nay</h2>
 <input id="find" placeholder="Tìm tên, 4 số cuối hoặc mã bàn" style="margin-bottom:8px">
 <div id="list"></div>
 <div class="btns"><button id="imp">Nhập booking</button><input id="file" type="file" hidden></div>
-<div class="btns"><button id="csv">Xuất file CSV</button><button id="reset">Xoá hết, qua ngày mới</button></div>
+<div class="btns"><button id="csv">Xuất file CSV</button><button id="reset">🔒 Xoá hết, qua ngày mới</button></div>
 </main>
 <button id="add" class="main">+ Thêm khách mới</button>
 
@@ -159,9 +159,21 @@ $('map').onpointermove=e=>{
   db.pos[drag.id]=[Math.round(p.x-drag.dx),Math.round(p.y-drag.dy)]; draw();
 };
 $('map').onpointerup=$('map').onpointercancel=()=>{if(drag){drag=null;save()}};
+// khoá bằng mã PIN, đặt ở lần mở đầu tiên trên mỗi máy
+function unlock(){
+  const first=!db.pin, v=prompt(first?'Đặt mã PIN quản lý (ít nhất 4 số):':'Nhập mã PIN quản lý:');
+  if(v===null)return false;
+  if(first){
+    if(!/^\d{4,}$/.test(v)){alert('Mã PIN cần ít nhất 4 chữ số.');return false}
+    db.pin=v; save(); return true;
+  }
+  if(v!==db.pin){alert('Sai mã PIN.');return false}
+  return true;
+}
 $('move').onclick=()=>{
+  if(!moving&&!unlock())return;
   moving=!moving;
-  $('move').textContent=moving?'Xong':'Sắp xếp bàn';
+  $('move').textContent=moving?'Xong':'🔒 Sắp xếp bàn';
   $('move').className=moving?'main':'';
   $('map').style.touchAction=moving?'none':'manipulation';
 };
@@ -248,7 +260,7 @@ $('csv').onclick=()=>{
   a.download='checkin-'+new Date().toLocaleDateString('sv-SE')+'.csv';
   a.click();
 };
-$('reset').onclick=()=>{if(confirm('Xoá toàn bộ khách và trạng thái bàn trên máy này?')){db.book=[];save()}};
+$('reset').onclick=()=>{if(unlock()&&confirm('Xoá toàn bộ khách và trạng thái bàn trên máy này?')){db.book=[];save()}};
 if(window.BOOKING&&addBooking(window.BOOKING))save(); else draw();
 </script>
 </body>
