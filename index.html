@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Check-in bàn</title>
+<meta name="theme-color" content="#6e0f16">
+<style>
+:root{--red:#6e0f16;--cream:#fbf5ea;--soft:#f1e2d8;--mid:#d59a92;--ink:#2e1412}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:var(--cream);color:var(--ink)}
+main{max-width:480px;margin:auto;padding:0 16px 100px}
+header{position:sticky;top:0;z-index:2;background:var(--cream);margin:0 -16px;padding:14px 16px 0}
+h1{font-size:19px;margin:0 0 10px;color:var(--red)}
+#tabs{display:flex;gap:26px;border-bottom:1px solid #e8d8cc;margin:0 -16px;padding:0 16px}
+#tabs button{background:none;border-radius:0;padding:8px 0 10px;color:#9a857c;border-bottom:3px solid transparent}
+#tabs button.on{color:var(--red);font-weight:600;border-color:var(--red)}
+#legend{display:flex;gap:18px;font-size:13px;margin:14px 0}
+#legend i{display:inline-block;width:15px;height:15px;border-radius:4px;vertical-align:-3px;margin-right:6px}
+#sum{display:flex;gap:6px;margin-bottom:10px}
+#sum div{flex:1;background:#fff;border-radius:12px;padding:7px 2px;text-align:center;font-size:11px;color:#8a6f66}
+#sum b{display:block;font-size:20px;color:var(--red)}
+svg{width:100%;display:block;touch-action:manipulation}
+svg text{pointer-events:none;text-anchor:middle}
+.tb{cursor:pointer}
+.tb rect{fill:var(--soft)}
+.tb text{fill:var(--ink)}
+.tb.res rect{fill:var(--mid)}
+.tb.busy rect{fill:var(--red)}
+.tb.busy text{fill:#fff}
+.tb path{stroke:var(--cream);stroke-width:2}
+.lb{font-size:11px;fill:#a58e84}
+h2{font-size:16px;margin:18px 0 8px}
+.row{background:#fff;border-radius:14px;padding:10px 12px;margin-bottom:8px;font-size:14px}
+button{font:inherit;border:0;border-radius:99px;padding:10px;background:var(--soft);color:var(--ink)}
+button.main{background:var(--red);color:#fff}
+#add{position:fixed;left:16px;right:16px;bottom:calc(14px + env(safe-area-inset-bottom));max-width:448px;margin:auto;padding:16px;font-weight:600;box-shadow:0 6px 18px #6e0f1640}
+dialog{border:0;border-radius:20px;width:min(360px,94vw);padding:18px;background:var(--cream);color:var(--ink)}
+dialog::backdrop{background:#2e141299}
+dialog h3{margin:0 0 10px;color:var(--red)}
+label{display:block;font-size:13px;margin-top:8px}
+input{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:0;border-radius:10px;background:#fff;color:var(--ink)}
+.btns{display:flex;gap:8px;margin-top:12px}
+.btns button{flex:1}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Chọn bàn · Check-in</h1>
+<div id="tabs"><button data-v="in" class="on">Trong nhà</button><button data-v="out">Ngoài trời</button></div></header>
+<div id="legend"><span><i style="background:var(--red)"></i>Có khách</span><span><i style="background:var(--mid)"></i>Đã đặt</span><span><i style="background:var(--soft)"></i>Trống</span></div>
+<div id="sum"></div>
+<svg id="map" viewBox="-50 0 410 582" aria-label="Sơ đồ bàn"></svg>
+<div class="btns" style="margin-top:0"><button id="move">Sắp xếp bàn</button><button id="copy">Chép vị trí</button></div>
+<h2>Booking hôm nay</h2>
+<input id="find" placeholder="Tìm tên, 4 số cuối hoặc mã bàn" style="margin-bottom:8px">
+<div id="list"></div>
+<div class="btns"><button id="imp">Nhập booking</button><input id="file" type="file" hidden></div>
+<div class="btns"><button id="csv">Xuất file CSV</button><button id="reset">Xoá hết, qua ngày mới</button></div>
+</main>
+<button id="add" class="main">+ Thêm khách mới</button>
+
+<dialog id="dlg">
+<h3 id="title"></h3>
+<div id="rows"></div>
+<h4 id="formTitle" style="margin:12px 0 0"></h4>
+<label>Tên khách<input id="name" autocomplete="off"></label>
+<label>SĐT (hoặc 4 số cuối)<input id="phone" type="tel" autocomplete="off"></label>
+<label>Số khách<input id="pax" type="number" min="1" inputmode="numeric"></label>
+<label>Giờ<input id="time" type="time"></label>
+<label>Bàn (ghép bàn: T1+T2)<input id="table" autocomplete="off"></label>
+<label>Ghi chú<input id="note" autocomplete="off"></label>
+<div class="btns"><button class="main" data-a="busy">Check-in</button><button data-a="res">Lưu đặt trước</button></div>
+<div class="btns"><button data-a="close">Đóng</button></div>
+</dialog>
+
+<script src="booking-hom-nay.js" onerror=""></script>
+<script>
+// [mã, x, y, rộng, cao, số ghế] — bàn đơn 2 ghế, bàn đôi (ghép 2 bàn đơn) 4 ghế
+const T=[
+ ['T1',292,445,46,84,4],['T2',292,305,46,84,4],['T3',292,215,46,44,2],['T4',292,85,46,84,4],
+ ['T6',22,85,46,84,4],['T7',22,215,46,44,2],['T8',22,305,46,44,2],
+ ['T5',137,85,46,84,4],['T10',137,215,46,84,4],['T9',137,345,46,44,2],
+ ['T11',26,485,46,44,2],['T12',90,485,46,44,2]
+ ,// ngoài trời
+ ['N8',302,-222,46,110,8],['N7',236,-222,46,84,4],['N6',170,-222,46,84,4],
+ ['N5',62,-222,44,44,2],['N4',6,-222,44,44,2],
+ ['N9',314,-58,40,44,2],['N10',270,-58,40,44,2],
+ ['N1',20,-62,42,46,4],['N2',64,-62,42,46,4],['N3',108,-62,42,46,4]
+];
+// mã chưa thấy nhãn trong video
+const GUESS=['T11','T12','N10'];
+let moving=false,drag=null;
+// bàn có ghế ở trên và dưới (các bàn còn lại ghế hai bên)
+const TB=['N1','N2','N3','N4','N5','N9','N10'];
+const KEY='checkin-v10';
+let db={book:[],seen:[],seats:{},pos:{}};
+try{db=Object.assign(db,JSON.parse(localStorage.getItem(KEY)))}catch(e){}
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const seatsOf=t=>db.seats[t[0]]||t[5];
+const hm=()=>new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+let cur,edit;
+const tables=code=>{code=code.toUpperCase().replace(/\s/g,'');const m=code.match(/^([NT])([1-9]{2,})$/);
+  if(m&&!T.some(t=>t[0]===code))return [...m[2]].map(d=>m[1]+d);
+  return code.split('+').filter(Boolean)};
+const byTime=(a,b)=>a.time.localeCompare(b.time);
+const onTable=id=>db.book.filter(b=>b.tables.includes(id)).sort(byTime);
+const nowOn=id=>onTable(id).find(b=>b.st==='busy')||onTable(id).find(b=>b.st==='res');
+const label={res:'Đã đặt',busy:'Đang ngồi',done:'Đã về'};
+
+function draw(){
+  let s='<rect x="-44" y="-264" width="398" height="12" rx="7" fill="#e6d5c8"/><text class="lb" x="155" y="-236">Lan can · nhìn ra sông</text>'
+   +'<rect x="10" y="8" width="340" height="24" rx="6" fill="#eee2d6"/><text class="lb" x="90" y="24">Kính · sân thượng</text><rect x="195" y="8" width="70" height="24" rx="6" fill="#6e0f16"/><text x="230" y="24" font-size="11" fill="#fff">CỬA</text>'
+   +'<path d="M8 45V375M350 45V531" stroke="#e6d5c8" stroke-width="5" stroke-linecap="round"/>'
+   +'<rect x="14" y="368" width="40" height="34" rx="6" fill="#e6d5c8"/><text class="lb" x="34" y="389" style="font-size:9px">Tủ rượu</text>'
+   +'<path d="M14 405H-42V525H14" fill="none" stroke="#e6d5c8" stroke-width="5"/><rect x="-32" y="422" width="30" height="86" rx="6" fill="#e6d5c8"/><text class="lb" transform="translate(-13 465) rotate(-90)">Quầy bar</text>'
+   +'<path d="M14 542H136M214 542H354" stroke="#e6d5c8" stroke-width="6" stroke-linecap="round"/><text class="lb" x="70" y="562">Kính ra TTTM</text><text class="lb" x="290" y="562">Kính ra TTTM</text><rect x="140" y="537" width="70" height="12" rx="6" fill="#6e0f16"/><text class="lb" x="175" y="573">LỐI VÀO ▲</text>';
+  for(const t of T){
+    const [id,,,w,h]=t, g=nowOn(id), [x,y]=db.pos[id]||[t[1],t[2]];
+    // ghế: các thanh bo tròn quanh mặt bàn
+    const tb=TB.includes(id), n=Math.max(1,Math.ceil(seatsOf(t)/(tb?4:2))), len=((tb?w:h)-4-(n-1)*4)/n;
+    let ch='';
+    for(let i=0;i<n;i++){const o=2+i*(len+4);
+      ch+=tb?`<rect x="${x+o}" y="${y-9}" width="${len}" height="6" rx="3"/><rect x="${x+o}" y="${y+h+3}" width="${len}" height="6" rx="3"/>`
+            :`<rect x="${x-8}" y="${y+o}" width="6" height="${len}" rx="3"/><rect x="${x+w+2}" y="${y+o}" width="6" height="${len}" rx="3"/>`}
+    s+=`<g class="tb ${g?g.st:''}" data-id="${id}">${ch}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/><text x="${x+w/2}" y="${y+h/2+2}" font-size="14" font-weight="600">${id}${GUESS.includes(id)?'?':''}</text><text x="${x+w/2}" y="${y+h/2+15}" font-size="10">${g?(g.st==='busy'?esc(g.pax)+' khách':esc(g.time)):esc(seatsOf(t))+' ghế'}</text></g>`;
+  }
+  $('map').innerHTML=s;
+  const n=st=>T.filter(t=>(nowOn(t[0])?.st||'')===st).length;
+  const sit=db.book.filter(b=>b.st==='busy').reduce((a,b)=>a+ +b.pax,0);
+  $('sum').innerHTML=[['Bàn trống',n('')],['Chờ đến',db.book.filter(b=>b.st==='res').length],['Bàn có khách',n('busy')],['Khách đang ngồi',sit]].map(([k,v])=>`<div><b>${v}</b>${k}</div>`).join('');
+  drawList();
+}
+const card=(b,i)=>`<div class="row" style="${b.st==='done'?'opacity:.5':b.st==='busy'?'border-left:6px solid #b8433a':''}"><b>${esc(b.time)} · ${esc(b.tables.join('+'))}</b> · ${esc(b.name||'Khách lẻ')} ${b.phone?'('+esc(b.phone)+')':''} · ${esc(b.pax)} khách<br><small>${label[b.st]}${b.in?' · vào '+esc(b.in):''}${b.out?' · ra '+esc(b.out):''} ${esc(b.note)}</small><div class="btns" style="margin-top:6px">${b.st==='res'?`<button class="main" data-k="${b.k}" data-do="in">Check-in</button>`:b.st==='busy'?`<button class="main" data-k="${b.k}" data-do="out">Trả bàn</button>`:`<button data-k="${b.k}" data-do="in">Mở lại</button>`}<button data-k="${b.k}" data-do="edit">Sửa</button><button data-k="${b.k}" data-do="del">Huỷ</button></div></div>`;
+function drawList(){
+  const q=$('find').value.trim().toLowerCase();
+  const rows=db.book.filter(b=>!q||(b.name+' '+b.phone+' '+b.tables.join('+')).toLowerCase().includes(q)).sort((a,b)=>(a.st==='done')-(b.st==='done')||byTime(a,b));
+  $('list').innerHTML=rows.map(card).join('')||'<div class="row">Chưa có booking.</div>';
+}
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('Không lưu được trên máy này.')}
+  draw();
+}
+// kéo bàn để sắp xếp
+const pt=e=>new DOMPoint(e.clientX,e.clientY).matrixTransform($('map').getScreenCTM().inverse());
+$('map').onpointerdown=e=>{
+  const el=e.target.closest('.tb'); if(!moving||!el)return;
+  const t=T.find(t=>t[0]===el.dataset.id), [x,y]=db.pos[t[0]]||[t[1],t[2]], p=pt(e);
+  drag={id:t[0],dx:p.x-x,dy:p.y-y};
+  $('map').setPointerCapture(e.pointerId);
+};
+$('map').onpointermove=e=>{
+  if(!drag)return;
+  const p=pt(e);
+  db.pos[drag.id]=[Math.round(p.x-drag.dx),Math.round(p.y-drag.dy)]; draw();
+};
+$('map').onpointerup=$('map').onpointercancel=()=>{if(drag){drag=null;save()}};
+$('move').onclick=()=>{
+  moving=!moving;
+  $('move').textContent=moving?'Xong':'Sắp xếp bàn';
+  $('move').className=moving?'main':'';
+  $('map').style.touchAction=moving?'none':'manipulation';
+};
+$('copy').onclick=()=>{
+  const txt=T.map(t=>t[0]+':'+(db.pos[t[0]]||[t[1],t[2]]).join(',')).join(' ');
+  navigator.clipboard.writeText(txt).then(()=>alert('Đã chép vị trí bàn.'),()=>prompt('Chép dòng này:',txt));
+};
+function fill(b){
+  edit=b?.k||null;
+  $('formTitle').textContent=b?'Sửa booking':'Thêm khách mới';
+  $('name').value=b?.name||''; $('phone').value=b?.phone||''; $('note').value=b?.note||'';
+  $('pax').value=b?.pax||2; $('time').value=b?.time||hm(); $('table').value=b?b.tables.join('+'):cur;
+}
+function drawDialog(){
+  $('title').textContent='Bàn '+cur;
+  $('rows').innerHTML=onTable(cur).map(card).join('')||'<div>Bàn chưa có booking.</div>';
+}
+$('map').onclick=e=>{
+  if(moving)return;
+  const el=e.target.closest('.tb'); if(!el)return;
+  cur=el.dataset.id; drawDialog(); fill(); $('dlg').showModal();
+};
+function checkIn(b){
+  const other=db.book.find(o=>o!==b&&o.st==='busy'&&o.tables.some(t=>b.tables.includes(t)));
+  if(other&&!confirm('Bàn đang có khách '+other.name+'. Vẫn check-in?'))return;
+  b.st='busy'; b.in=hm(); b.out='';
+}
+function act(e){
+  const {k,do:what}=e.target.dataset; if(!what)return false;
+  const b=db.book.find(b=>String(b.k)===k); if(!b)return true;
+  if(what==='in')checkIn(b);
+  if(what==='out'){b.st='done';b.out=hm()}
+  if(what==='del'){if(!confirm('Huỷ booking của '+(b.name||'khách lẻ')+'?'))return true;db.book.splice(db.book.indexOf(b),1)}
+  if(what==='edit'){cur=b.tables[0];drawDialog();fill(b);if(!$('dlg').open)$('dlg').showModal();return true}
+  save(); if($('dlg').open){drawDialog();fill()}
+  return true;
+}
+$('list').onclick=act;
+$('tabs').onclick=e=>{
+  const v=e.target.dataset.v; if(!v)return;
+  for(const b of $('tabs').children)b.classList.toggle('on',b===e.target);
+  $('map').setAttribute('viewBox',v==='in'?'-50 0 410 582':'-50 -268 410 270');
+};
+$('add').onclick=()=>{cur='';$('title').textContent='Khách mới';$('rows').innerHTML='';fill();$('dlg').showModal()};
+$('find').oninput=drawList;
+$('dlg').onclick=e=>{
+  if(act(e))return;
+  const a=e.target.dataset.a; if(!a)return;
+  if(a!=='close'){
+    const list=tables($('table').value);
+    if(!list.length||list.some(id=>!T.some(t=>t[0]===id)))return alert('Mã bàn không có trên sơ đồ.');
+    let b=db.book.find(b=>b.k===edit);
+    if(!b){b={k:Date.now(),st:'res',in:'',out:''};db.book.push(b)}
+    Object.assign(b,{tables:list,name:$('name').value.trim(),phone:$('phone').value.trim(),note:$('note').value.trim(),pax:Math.max(1,+$('pax').value||1),time:$('time').value||hm()});
+    if(a==='busy'&&b.st!=='busy')checkIn(b);
+  }
+  $('dlg').close(); save();
+};
+// nhập booking: mỗi dòng chỉ thêm một lần
+function addBooking(data){
+  let added=0;
+  data.rows.forEach(([code,name,phone,pax,time,note])=>{
+    const id=[data.date,code,name,phone,time].join('|');
+    if(db.seen.includes(id))return;
+    db.seen.push(id); added++;
+    db.book.push({k:Date.now()+added,tables:tables(code),name,phone,pax,time,note,st:'res',in:'',out:''});
+  });
+  return added;
+}
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+  try{
+    const txt=await $('file').files[0].text();
+    const json=txt.slice(txt.indexOf('window.BOOKING=')+15,txt.lastIndexOf('}')+1).replace(/(\{|,)\s*(date|rows):/g,'$1"$2":');
+    const n=addBooking(JSON.parse(json)); save(); alert('Đã thêm '+n+' booking.');
+  }catch(e){alert('Không đọc được file booking.')}
+  $('file').value='';
+};
+$('csv').onclick=()=>{
+  const q=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+  const rows=[['Bàn','Tên','SĐT','Số khách','Giờ đặt','Trạng thái','Giờ vào','Giờ ra','Ghi chú'],...[...db.book].sort(byTime).map(b=>[b.tables.join('+'),b.name,b.phone,b.pax,b.time,label[b.st],b.in,b.out,b.note])];
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));
+  a.download='checkin-'+new Date().toLocaleDateString('sv-SE')+'.csv';
+  a.click();
+};
+$('reset').onclick=()=>{if(confirm('Xoá toàn bộ khách và trạng thái bàn trên máy này?')){db.book=[];save()}};
+if(window.BOOKING&&addBooking(window.BOOKING))save(); else draw();
+</script>
+</body>
+</html>
