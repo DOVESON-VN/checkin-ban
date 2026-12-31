@@ -343,7 +343,7 @@ function fromLink(){
   const m=location.hash.match(/^#k=([\w-]{20,})$/); if(!m)return;
   const url='https://script.google.com/macros/s/'+m[1]+'/exec';
   if(db.sync?.url!==url){db.sync={url};delete db.sent;store()}
-  history.replaceState(null,'',location.pathname+location.search);
+  // giữ nguyên #k trên địa chỉ: lối tắt ngoài màn hình chính (iPhone) cần nó vì không dùng chung bộ nhớ với Safari
 }
 addEventListener('hashchange',()=>{fromLink();sync()});
 fromLink();
