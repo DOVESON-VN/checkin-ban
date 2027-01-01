@@ -13,6 +13,7 @@
 <style>
 :root{--red:#6e0f16;--cream:#fbf5ea;--soft:#f1e2d8;--mid:#d59a92;--ink:#2e1412}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:var(--cream);color:var(--ink)}
 main{max-width:480px;margin:auto;padding:0 16px 100px}
 header{position:sticky;top:0;z-index:2;background:var(--cream);margin:0 -16px;padding:14px 16px 0}
@@ -25,7 +26,7 @@ h1{font-size:19px;margin:0 0 10px;color:var(--red)}
 #sum{display:flex;gap:6px;margin-bottom:10px}
 #sum div{flex:1;background:#fff;border-radius:12px;padding:7px 2px;text-align:center;font-size:11px;color:#8a6f66}
 #sum b{display:block;font-size:20px;color:var(--red)}
-svg{width:100%;display:block;touch-action:manipulation}
+svg{width:100%;display:block;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 svg text{pointer-events:none;text-anchor:middle}
 .tb{cursor:pointer}
 .tb rect{fill:var(--soft)}
@@ -34,6 +35,13 @@ svg text{pointer-events:none;text-anchor:middle}
 .tb.busy rect{fill:var(--red)}
 .tb.busy text{fill:#fff}
 .tb path{stroke:var(--cream);stroke-width:2}
+.ghost{fill:none;stroke:var(--red);stroke-width:1.5;stroke-dasharray:4 4;opacity:.6}
+.guide{stroke:var(--red);stroke-width:1;stroke-dasharray:3 3;opacity:.8}
+.tb.drag{opacity:.85}
+#hint{font-size:13px;color:#8a6f66;margin:8px 0 0}
+#chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#chips button{padding:9px 14px;min-width:52px}
+button:disabled{opacity:.45}
 .lb{font-size:11px;fill:#a58e84}
 h2{font-size:16px;margin:18px 0 8px}
 .row{background:#fff;border-radius:14px;padding:10px 12px;margin-bottom:8px;font-size:14px}
@@ -56,7 +64,8 @@ input{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:0;border-r
 <div id="legend"><span><i style="background:var(--red)"></i>Có khách</span><span><i style="background:var(--mid)"></i>Đã đặt</span><span><i style="background:var(--soft)"></i>Trống</span></div>
 <div id="sum"></div>
 <svg id="map" viewBox="-50 0 410 582" aria-label="Sơ đồ bàn"></svg>
-<div class="btns" style="margin-top:0"><button id="move">🔒 Sắp xếp bàn</button><button id="copy">Chép vị trí</button></div>
+<div class="btns" style="margin-top:0"><button id="move">🔒 Sắp xếp bàn</button><button id="undo" hidden disabled>↶ Hoàn tác</button><button id="copy">Chép vị trí</button></div>
+<p id="hint" hidden>Kéo để dời bàn. Chạm vào bàn để đổi tên, số ghế, tách hoặc ghép.</p>
 <h2>Booking hôm nay</h2>
 <div class="btns" style="margin:0 0 8px"><button id="link">Kết nối Google Sheet</button></div>
 <div id="stat" style="font-size:12px;margin-bottom:8px;color:#8a6f66"></div>
@@ -90,10 +99,20 @@ input{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:0;border-r
 <div class="btns"><button data-a="close">Đóng</button></div>
 </dialog>
 
+<dialog id="edlg">
+<h3 id="etitle" tabindex="-1" autofocus></h3>
+<label>Tên bàn<input id="ename" autocomplete="off" maxlength="8"></label>
+<label>Số ghế<input id="eseats" type="number" min="1" max="40" inputmode="numeric"></label>
+<div class="btns"><button class="main" id="esave">Lưu</button><button id="eclose">Đóng</button></div>
+<div class="btns" id="esplitRow"><button id="esplit"></button></div>
+<label>Ghép thêm bàn (gần nhất trước)</label>
+<div id="chips"></div>
+</dialog>
+
 <script src="booking-hom-nay.js" onerror=""></script>
 <script>
 // [mã, x, y, rộng, cao, số ghế] — bàn đơn 2 ghế, bàn đôi (ghép 2 bàn đơn) 4 ghế
-const T=[
+const BASE=[
  ['T1',292,445,46,84,4],['T2',292,305,46,84,4],['T3',292,215,46,44,2],['T4',292,85,46,84,4],
  ['T6',22,85,46,84,4],['T7',22,215,46,44,2],['T8',22,305,46,44,2],
  ['T5',137,85,46,84,4],['T10',137,215,46,84,4],['T9',137,345,46,44,2],
@@ -106,6 +125,7 @@ const T=[
 ];
 // mã chưa thấy nhãn trong video
 const GUESS=['T11','T12','N10'];
+const PIN='1111';
 let moving=false,drag=null;
 // bàn có ghế ở trên và dưới (các bàn còn lại ghế hai bên)
 const TB=['N1','N2','N3','N4','N5','N9','N10'];
@@ -114,40 +134,93 @@ let db={book:[],seen:[],seats:{},pos:{}};
 try{db=Object.assign(db,JSON.parse(localStorage.getItem(KEY)))}catch(e){}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const seatsOf=t=>db.seats[t[0]]||t[5];
 const hm=()=>new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
 let cur,edit;
+/* Sơ đồ: mỗi bàn T = {id, u:[bàn đơn]}. Bàn đơn u = {x,y,w,h,s:số ghế,tb:ghế trên dưới}.
+   Ghép bàn giữ tên cũ ở u.g và chỗ cũ ở u.hx,u.hy nên tách ra là về đúng tên, đúng chỗ;
+   booking vẫn ghi tên bàn cũ, khi hiển thị mới quy về bàn đã ghép (resolve). */
+const HOME={};
+function baseLayout(pos={}){
+  return BASE.map(([id,bx,by,w,h,s])=>{
+    const [x,y]=pos[id]||[bx,by], n=h>=80?2:1;
+    HOME[id]=[bx,by];
+    return {id,u:Array.from({length:n},(_,i)=>({x,y:y+i*h/n,w,h:h/n,s:s/n,...(TB.includes(id)?{tb:1}:{})}))};
+  });
+}
+// chỉ nhận đúng kiểu dữ liệu, vì sơ đồ còn đến từ Google Sheet
+function cleanLayout(a){
+  const txt=v=>String(v).slice(0,12), out=a.map(t=>{
+    const o={id:txt(t.id),u:t.u.map(u=>{
+      const c={}; for(const f of ['x','y','w','h','s'])c[f]=+u[f];
+      for(const f of ['hx','hy'])if(u[f]!=null)c[f]=+u[f];
+      if(Object.values(c).some(v=>!isFinite(v)))throw new Error('Sơ đồ hỏng');
+      if(u.tb)c.tb=1; if(u.g)c.g=txt(u.g); if(u.of)c.of=txt(u.of); return c})};
+    if(!o.u.length)throw new Error('Sơ đồ hỏng');
+    if(t.own)o.own=1; if(t.ok)o.ok=1; if(t.of)o.of=txt(t.of); return o});
+  if(!out.length)throw new Error('Sơ đồ trống');
+  return out;
+}
+let T=baseLayout(db.pos);
+if(db.lay)try{T=cleanLayout(db.lay.t)}catch(e){delete db.lay}
+const seatsOf=t=>t.u.reduce((a,u)=>a+u.s,0);
+const box=us=>{const x=Math.min(...us.map(u=>u.x)),y=Math.min(...us.map(u=>u.y));
+  return {x,y,w:Math.max(...us.map(u=>u.x+u.w))-x,h:Math.max(...us.map(u=>u.y+u.h))-y}};
+const byId=id=>T.find(t=>t.id===id);
+const resolve=name=>(byId(name)||T.find(t=>t.u.some(u=>u.g===name)))?.id||name;
+const known=name=>!!byId(resolve(name));
+const groups=t=>[...new Set(t.u.map(u=>u.g||t.id))];
+const labelOf=t=>{if(t.own)return t.id; const g=groups(t);
+  return g.filter(n=>{const o=t.u.find(u=>u.g===n)?.of;return !(o&&g.includes(o))}).join('+')};
+const outside=t=>{const b=box(t.u);return b.y+b.h/2<-5};
 const tables=code=>{code=code.toUpperCase().replace(/\s/g,'');const m=code.match(/^([NT])([1-9]{2,})$/);
-  if(m&&!T.some(t=>t[0]===code))return [...m[2]].map(d=>m[1]+d);
+  if(m&&!known(code))return [...m[2]].map(d=>m[1]+d);
   return code.split('+').filter(Boolean)};
 const byTime=(a,b)=>a.time.localeCompare(b.time);
-const onTable=id=>db.book.filter(b=>b.tables.includes(id)).sort(byTime);
+const onTable=id=>db.book.filter(b=>b.tables.some(n=>resolve(n)===id)).sort(byTime);
 const nowOn=id=>onTable(id).find(b=>b.st==='busy')||onTable(id).find(b=>b.st==='res');
 const label={res:'Đã đặt',busy:'Đang ngồi',done:'Đã về'};
 
 function draw(){
+  drawMap();
+  const n=st=>T.filter(t=>(nowOn(t.id)?.st||'')===st).length;
+  const sit=db.book.filter(b=>b.st==='busy').reduce((a,b)=>a+ +b.pax,0);
+  $('sum').innerHTML=[['Bàn trống',n('')],['Chờ đến',db.book.filter(b=>b.st==='res').length],['Bàn có khách',n('busy')],['Khách đang ngồi',sit]].map(([k,v])=>`<div><b>${v}</b>${k}</div>`).join('');
+  drawList();
+}
+function drawMap(){
   let s='<rect x="-44" y="-264" width="398" height="12" rx="7" fill="#e6d5c8"/><text class="lb" x="155" y="-236">Lan can · nhìn ra sông</text>'
    +'<rect x="10" y="8" width="340" height="24" rx="6" fill="#eee2d6"/><text class="lb" x="90" y="24">Kính · sân thượng</text><rect x="195" y="8" width="70" height="24" rx="6" fill="#6e0f16"/><text x="230" y="24" font-size="11" fill="#fff">CỬA</text>'
    +'<path d="M8 45V375M350 45V531" stroke="#e6d5c8" stroke-width="5" stroke-linecap="round"/>'
    +'<rect x="14" y="368" width="40" height="34" rx="6" fill="#e6d5c8"/><text class="lb" x="34" y="389" style="font-size:9px">Tủ rượu</text>'
    +'<path d="M14 405H-42V525H14" fill="none" stroke="#e6d5c8" stroke-width="5"/><rect x="-32" y="422" width="30" height="86" rx="6" fill="#e6d5c8"/><text class="lb" transform="translate(-13 465) rotate(-90)">Quầy bar</text>'
    +'<path d="M14 542H136M214 542H354" stroke="#e6d5c8" stroke-width="6" stroke-linecap="round"/><text class="lb" x="70" y="562">Kính ra TTTM</text><text class="lb" x="290" y="562">Kính ra TTTM</text><rect x="140" y="537" width="70" height="12" rx="6" fill="#6e0f16"/><text class="lb" x="175" y="573">LỐI VÀO ▲</text>';
+  if(drag?.moved)s+=ghost(drag.from);
   for(const t of T){
-    const [id,,,w,h]=t, g=nowOn(id), [x,y]=db.pos[id]||[t[1],t[2]];
-    // ghế: các thanh bo tròn quanh mặt bàn
-    const tb=TB.includes(id), n=Math.max(1,Math.ceil(seatsOf(t)/(tb?4:2))), len=((tb?w:h)-4-(n-1)*4)/n;
+    const g=nowOn(t.id), b=box(t.u), name=labelOf(t), q=!t.ok&&GUESS.includes(t.id)?'?':'';
+    // ghế: các thanh bo tròn quanh từng bàn đơn, chừa cạnh đang ghép với bàn khác
+    const near=(u,px,py)=>t.u.some(o=>o!==u&&px>o.x-1&&px<o.x+o.w+1&&py>o.y-1&&py<o.y+o.h+1);
     let ch='';
-    for(let i=0;i<n;i++){const o=2+i*(len+4);
-      ch+=tb?`<rect x="${x+o}" y="${y-9}" width="${len}" height="6" rx="3"/><rect x="${x+o}" y="${y+h+3}" width="${len}" height="6" rx="3"/>`
-            :`<rect x="${x-8}" y="${y+o}" width="6" height="${len}" rx="3"/><rect x="${x+w+2}" y="${y+o}" width="6" height="${len}" rx="3"/>`}
-    s+=`<g class="tb ${g?g.st:''}" data-id="${id}">${ch}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/><text x="${x+w/2}" y="${y+h/2+2}" font-size="14" font-weight="600">${id}${GUESS.includes(id)?'?':''}</text><text x="${x+w/2}" y="${y+h/2+15}" font-size="10">${g?(g.st==='busy'?esc(g.pax)+' khách':esc(g.time)):esc(seatsOf(t))+' ghế'}</text></g>`;
+    for(const u of t.u){
+      const {x,y,w,h}=u, L=near(u,x-3,y+h/2),R=near(u,x+w+3,y+h/2),A=near(u,x+w/2,y-3),B=near(u,x+w/2,y+h+3);
+      const tb=L||R?true:A||B?false:u.tb, n=Math.max(1,Math.ceil(u.s/(tb?4:2))), len=Math.max(3,((tb?w:h)-4-(n-1)*4)/n);
+      for(let i=0;i<n;i++){const o=2+i*(len+4);
+        if(tb)ch+=(A?'':`<rect x="${x+o}" y="${y-9}" width="${len}" height="6" rx="3"/>`)+(B?'':`<rect x="${x+o}" y="${y+h+3}" width="${len}" height="6" rx="3"/>`);
+        else ch+=(L?'':`<rect x="${x-8}" y="${y+o}" width="6" height="${len}" rx="3"/>`)+(R?'':`<rect x="${x+w+2}" y="${y+o}" width="6" height="${len}" rx="3"/>`)}
+    }
+    const full=Math.abs(t.u.reduce((a,u)=>a+u.w*u.h,0)-b.w*b.h)<2;
+    const body=(full?[b]:t.u).map(u=>`<rect x="${u.x}" y="${u.y}" width="${u.w}" height="${u.h}" rx="8"/>`).join('');
+    // lúc sắp xếp mới hiện đường chia giữa các bàn đơn
+    const cutLine=moving?t.u.map(u=>(near(u,u.x+u.w/2,u.y+u.h+3)?`<path d="M${u.x+2} ${u.y+u.h}h8M${u.x+u.w-10} ${u.y+u.h}h8"/>`:'')+(near(u,u.x+u.w+3,u.y+u.h/2)?`<path d="M${u.x+u.w} ${u.y+2}v8M${u.x+u.w} ${u.y+u.h-10}v8"/>`:'')).join(''):'';
+    const cx=b.x+b.w/2, cy=b.y+b.h/2, fs=Math.min(14,(b.w-4)/(name.length+q.length)*1.55);
+    const pax=onTable(t.id).filter(o=>o.st==='busy').reduce((a,o)=>a+ +o.pax,0);
+    s+=`<g class="tb ${g?g.st:''} ${drag?.id===t.id?'drag':''}" data-id="${esc(t.id)}">${ch}${body}${cutLine}<text x="${cx}" y="${cy+2}" font-size="${fs}" font-weight="600">${esc(name)}${q}</text><text x="${cx}" y="${cy+15}" font-size="10">${g?(g.st==='busy'?pax+' khách':esc(g.time)):seatsOf(t)+' ghế'}</text></g>`;
   }
+  if(drag?.gx!=null)s+=`<path class="guide" d="M${drag.gx} ${outTab()?'-268V2':'0V582'}"/>`;
+  if(drag?.gy!=null)s+=`<path class="guide" d="M-50 ${drag.gy}H360"/>`;
   $('map').innerHTML=s;
-  const n=st=>T.filter(t=>(nowOn(t[0])?.st||'')===st).length;
-  const sit=db.book.filter(b=>b.st==='busy').reduce((a,b)=>a+ +b.pax,0);
-  $('sum').innerHTML=[['Bàn trống',n('')],['Chờ đến',db.book.filter(b=>b.st==='res').length],['Bàn có khách',n('busy')],['Khách đang ngồi',sit]].map(([k,v])=>`<div><b>${v}</b>${k}</div>`).join('');
-  drawList();
 }
+const ghost=b=>`<rect class="ghost" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="8"/>`;
+const outTab=()=>$('map').getAttribute('viewBox').includes('-268');
 const card=(b,i)=>`<div class="row" style="${b.st==='done'?'opacity:.5':b.st==='busy'?'border-left:6px solid #b8433a':''}"><b>${esc(b.time)} · ${esc(b.tables.join('+'))}</b> · ${esc(b.name||'Khách lẻ')} ${b.phone?'('+esc(b.phone)+')':''} · ${esc(b.pax)} khách<br><small>${label[b.st]}${b.in?' · vào '+esc(b.in):''}${b.out?' · ra '+esc(b.out):''}${b.dep?' · cọc '+esc(b.dep):''}${b.off?' · giảm '+esc(b.off):''} ${esc(b.note)}</small><div class="btns" style="margin-top:6px">${b.st==='res'?`<button class="main" data-k="${esc(b.k)}" data-do="in">Check-in</button>`:b.st==='busy'?`<button class="main" data-k="${esc(b.k)}" data-do="out">Trả bàn</button>`:`<button data-k="${esc(b.k)}" data-do="in">Mở lại</button>`}<button data-k="${esc(b.k)}" data-do="edit">Sửa</button><button data-k="${esc(b.k)}" data-do="del">Huỷ</button></div></div>`;
 function drawList(){
   const q=$('find').value.trim().toLowerCase();
@@ -176,7 +249,7 @@ async function sync(){
     if(res.error)throw new Error(res.error);
     // có thao tác mới trong lúc chờ thì giữ lại, gửi ở lượt sau
     const changed=db.book.some(b=>b.date===day&&now[b.k]!==JSON.stringify(pack(b)))||Object.keys(now).some(k=>!db.book.some(b=>String(b.k)===k));
-    if(changed)again=true;
+    if(changed){again=true;db.sent=now}   // nhớ bản vừa gửi, để đổi rồi hoàn tác nhanh vẫn được gửi lại
     else{
       db.book=res.book.map(b=>({...b,tables:b.tables.split('+'),pax:+b.pax}));
       db.sent=Object.fromEntries(db.book.map(b=>[b.k,JSON.stringify(pack(b))]));
@@ -189,27 +262,140 @@ async function sync(){
 }
 // kéo bàn để sắp xếp
 const pt=e=>new DOMPoint(e.clientX,e.clientY).matrixTransform($('map').getScreenCTM().inverse());
+// mọi thay đổi sơ đồ đi qua đây để hoàn tác được
+const undos=[];
+function change(fn,ren){
+  undos.push({t:JSON.stringify(T),ren}); if(undos.length>60)undos.shift();
+  fn(); if(ren)rename(ren[0],ren[1]); keep();
+}
+function rename(a,b){db.book.forEach(o=>{if(o.tables.includes(a))o.tables=o.tables.map(n=>n===a?b:n)})}
+function keep(){db.lay={ts:Date.now(),dirty:1,t:T}; $('undo').disabled=!undos.length; save(); syncLayout()}
+$('undo').onclick=()=>{
+  const u=undos.pop(); if(!u)return;
+  T=JSON.parse(u.t); if(u.ren)rename(u.ren[1],u.ren[0]); keep();
+};
+const SNAP=6, GAP=2;
+// hít: trả về [độ lệch, toạ độ đường gióng] gần nhất theo một trục
+function snapAxis(p,len,others){
+  let best=null;
+  const t=(pos,line)=>{const d=pos-p; if(Math.abs(d)<=SNAP&&(!best||Math.abs(d)<Math.abs(best[0])-.01))best=[d,line]};
+  for(const [a,l] of others){
+    t(a+l/2-len/2,a+l/2); t(a,a); t(a+l-len,a+l);            // thẳng giữa, thẳng mép đầu, thẳng mép cuối
+    t(a+l+GAP,a+l); t(a-len-GAP,a);                          // kề sát nhau
+  }
+  return best;
+}
 $('map').onpointerdown=e=>{
-  const el=e.target.closest('.tb'); if(!moving||!el)return;
-  const t=T.find(t=>t[0]===el.dataset.id), [x,y]=db.pos[t[0]]||[t[1],t[2]], p=pt(e);
-  drag={id:t[0],dx:p.x-x,dy:p.y-y};
+  const el=e.target.closest('.tb'); if(!moving||!el||drag)return;
+  const t=byId(el.dataset.id), b=box(t.u), p=pt(e);
+  const olds=[[b.x,b.y]]; if(HOME[t.id]&&groups(t).length===1)olds.push(HOME[t.id]);
+  drag={id:t.id,pid:e.pointerId,px:p.x,py:p.y,from:b,olds:olds.map(([x,y])=>({x,y,far:Math.hypot(x-b.x,y-b.y)>20})),u:t.u.map(u=>[u.x,u.y]),moved:false};
   $('map').setPointerCapture(e.pointerId);
 };
 $('map').onpointermove=e=>{
-  if(!drag)return;
-  const p=pt(e);
-  db.pos[drag.id]=[Math.round(p.x-drag.dx),Math.round(p.y-drag.dy)]; draw();
-};
-$('map').onpointerup=$('map').onpointercancel=()=>{if(drag){drag=null;save()}};
-// khoá bằng mã PIN, đặt ở lần mở đầu tiên trên mỗi máy
-function unlock(){
-  const first=!db.pin, v=prompt(first?'Đặt mã PIN quản lý (ít nhất 4 số):':'Nhập mã PIN quản lý:');
-  if(v===null)return false;
-  if(first){
-    if(!/^\d{4,}$/.test(v)){alert('Mã PIN cần ít nhất 4 chữ số.');return false}
-    db.pin=v; save(); return true;
+  if(!drag||e.pointerId!==drag.pid)return;
+  const p=pt(e), f=drag.from; let x=f.x+p.x-drag.px, y=f.y+p.y-drag.py;
+  if(!drag.moved&&Math.hypot(x-f.x,y-f.y)<5)return;
+  drag.moved=true; drag.gx=drag.gy=null;
+  const t=byId(drag.id);
+  // chỗ cũ: đã kéo ra xa rồi đưa lại gần thì hít về đúng chỗ
+  let old=null;
+  for(const o of drag.olds){const d=Math.hypot(x-o.x,y-o.y); if(d>20)o.far=true; else if(o.far&&d<=12)old=o}
+  if(old){x=old.x;y=old.y}
+  else{
+    const bs=T.filter(o=>o!==t&&outside(o)===outTab()).map(o=>box(o.u));
+    const sx=snapAxis(x,f.w,bs.map(b=>[b.x,b.w])), sy=snapAxis(y,f.h,bs.map(b=>[b.y,b.h]));
+    if(sx){x+=sx[0];drag.gx=sx[1]} if(sy){y+=sy[0];drag.gy=sy[1]}
+    if(!sx)x=Math.round(x); if(!sy)y=Math.round(y);
   }
-  if(v!==db.pin){alert('Sai mã PIN.');return false}
+  // không cho kéo ra khỏi sơ đồ
+  const [y0,y1]=outTab()?[-250,-8]:[2,580];
+  x=Math.max(-42,Math.min(352-f.w,x)); y=Math.max(y0,Math.min(y1-f.h,y));
+  t.u.forEach((u,i)=>{u.x=drag.u[i][0]+x-f.x;u.y=drag.u[i][1]+y-f.y});
+  drawMap();
+};
+function drop(ok){
+  const d=drag; if(!d)return; drag=null;
+  const t=byId(d.id), to=t.u.map(u=>[u.x,u.y]), put=c=>t.u.forEach((u,i)=>{[u.x,u.y]=c[i]});
+  put(d.u);
+  if(!d.moved){if(ok)setTimeout(()=>openTable(d.id)); return}
+  if(ok&&to.some((c,i)=>c[0]!==d.u[i][0]||c[1]!==d.u[i][1]))change(()=>put(to)); else draw();
+}
+$('map').onpointerup=e=>{if(drag&&e.pointerId===drag.pid)drop(true)};
+$('map').onpointercancel=e=>{if(drag&&e.pointerId===drag.pid)drop(false)};
+// sửa một bàn: tên, số ghế, tách, ghép
+let et;
+const spare=id=>{for(const c of 'BCDEFGHIJKLMNOPQRSTUVWXYZ')if(!known(id+c))return id+c; return id+Date.now()%1000};
+function openTable(id){
+  et=id; const t=byId(id), g=groups(t), b=box(t.u);
+  $('etitle').textContent='Bàn '+labelOf(t); $('ename').value=t.id; $('eseats').value=seatsOf(t);
+  $('esplitRow').hidden=t.u.length<2;
+  $('esplit').textContent=g.length>1?'Tách lại thành '+g.join(', '):'Tách thành '+t.u.length+' bàn đơn';
+  const far=o=>{const c=box(o.u);return Math.hypot(c.x+c.w/2-b.x-b.w/2,c.y+c.h/2-b.y-b.h/2)};
+  $('chips').innerHTML=T.filter(o=>o!==t&&outside(o)===outside(t)).sort((a,c)=>far(a)-far(c)).map(o=>`<button data-m="${esc(o.id)}">${esc(labelOf(o))}</button>`).join('')||'Không còn bàn nào.';
+  if(!$('edlg').open)$('edlg').showModal();
+}
+$('eclose').onclick=()=>$('edlg').close();
+$('esave').onclick=()=>{
+  const t=byId(et), name=$('ename').value.normalize('NFC').toUpperCase().replace(/\s/g,''), seats=Math.floor(+$('eseats').value);
+  if(!/^[\p{L}\p{N}][\p{L}\p{N}.-]{0,7}$/u.test(name)||!/\p{L}/u.test(name))return alert('Tên bàn tối đa 8 ký tự, có ít nhất một chữ cái, không dùng dấu +.');
+  if(!(seats>=t.u.length&&seats<=40))return alert('Số ghế từ '+t.u.length+' đến 40.');
+  if(name!==t.id&&known(name))return alert('Đã có bàn tên '+name+'.');
+  const old=t.id;
+  if(name!==old||seats!==seatsOf(t)||(GUESS.includes(old)&&!t.ok))change(()=>{
+    if(seats!==seatsOf(t)){const n=t.u.length; t.u.forEach((u,i)=>u.s=Math.floor(seats/n)+(i<seats%n?1:0))}
+    if(name!==old){
+      if(groups(t).length>1)t.own=1;
+      T.forEach(o=>{if(o.of===old)o.of=name; o.u.forEach(u=>{if(u.of===old)u.of=name; if(o===t&&u.g===old)u.g=name})});
+      t.id=name;
+    }
+    t.ok=1;
+  },name!==old?[old,name]:null);
+  $('edlg').close();
+};
+$('esplit').onclick=()=>{
+  const t=byId(et), g=groups(t);
+  change(()=>{
+    let parts;
+    if(g.length>1)parts=g.map(id=>{
+      const us=t.u.filter(u=>(u.g||t.id)===id), of=us[0].of;
+      us.forEach(u=>{if(u.hx!=null){u.x=u.hx;u.y=u.hy} delete u.g;delete u.of;delete u.hx;delete u.hy});
+      return {id,u:us,ok:1,...(of?{of}:{})};
+    });
+    else{
+      // tách bàn đơn: nhích ra hai phía cho thấy ghế
+      const b=box(t.u), side=b.w>b.h, mid=(t.u.length-1)/2, names=[t.id];
+      while(names.length<t.u.length){let n=spare(t.id); while(names.includes(n))n=t.id+String.fromCharCode(n.slice(-1).charCodeAt(0)+1); names.push(n)}
+      parts=[...t.u].sort((a,c)=>side?a.x-c.x:a.y-c.y).map((u,i)=>{u[side?'x':'y']+=(i-mid)*14; return {id:names[i],u:[u],...(i?{of:t.id,ok:1}:{ok:t.ok,...(t.of?{of:t.of}:{})})}});
+    }
+    T.splice(T.indexOf(t),1,...parts);
+  });
+  $('edlg').close();
+};
+$('chips').onclick=e=>{
+  const o=byId(e.target.dataset.m), t=byId(et); if(!o||!t)return;
+  const sit=x=>onTable(x.id).some(b=>b.st==='busy');
+  if(sit(t)&&sit(o)&&!confirm('Cả hai bàn đang có khách. Vẫn ghép?'))return;
+  change(()=>{
+    const a=box(t.u), b=box(o.u), dx=b.x+b.w/2-a.x-a.w/2, dy=b.y+b.h/2-a.y-a.h/2;
+    // đưa bàn kia áp sát cạnh gần nhất, thẳng giữa
+    let x=a.x+(a.w-b.w)/2, y=a.y+(a.h-b.h)/2;
+    if(Math.abs(dx)>Math.abs(dy))x=dx>0?a.x+a.w:a.x-b.w; else y=dy>0?a.y+a.h:a.y-b.h;
+    t.u.forEach(u=>{if(!u.g){u.g=t.id;if(t.of)u.of=t.of}});
+    o.u.forEach(u=>{if(!u.g){u.g=o.id;if(o.of)u.of=o.of} if(u.hx==null){u.hx=u.x;u.hy=u.y} u.x+=x-b.x;u.y+=y-b.y});
+    t.u.push(...o.u); T.splice(T.indexOf(o),1);
+    if(t.of===o.id){t.id=o.id;delete t.of}                    // ghép T1B với T1 thì bàn chung vẫn là T1
+    const c=box(t.u),[y0,y1]=outTab()?[-250,-8]:[2,580];      // giữ bàn ghép trong khung
+    const mx=Math.max(-42,Math.min(352-c.w,c.x))-c.x, my=Math.max(y0,Math.min(y1-c.h,c.y))-c.y;
+    t.u.forEach(u=>{u.x+=mx;u.y+=my});
+  });
+  $('edlg').close();
+};
+// khoá bằng mã PIN chung cho mọi máy
+function unlock(){
+  const v=prompt('Nhập mã PIN quản lý:');
+  if(v===null)return false;
+  if(v.trim()!==PIN){alert('Sai mã PIN.');return false}
   return true;
 }
 $('move').onclick=()=>{
@@ -217,10 +403,35 @@ $('move').onclick=()=>{
   moving=!moving;
   $('move').textContent=moving?'Xong':'🔒 Sắp xếp bàn';
   $('move').className=moving?'main':'';
+  $('undo').hidden=$('hint').hidden=!moving; $('undo').disabled=!undos.length; $('copy').hidden=$('add').hidden=moving;
   $('map').style.touchAction=moving?'none':'manipulation';
+  drawMap(); pulled=0; syncLayout();
 };
+// đồng bộ sơ đồ: một dòng riêng trong cùng Google Sheet (cột date = 'so-do') nên không lẫn vào booking
+let layBusy=false,pulled=0;
+async function syncLayout(){
+  if(!db.sync||layBusy)return;
+  const send=db.lay?.dirty?db.lay:null;
+  if(!send&&Date.now()-pulled<30000)return;
+  layBusy=true;
+  try{
+    const ups=send?[{k:'so-do',date:'so-do',tables:'',note:JSON.stringify(send.t),st:'so-do',in:String(send.ts)}]:[];
+    const ts=send?.ts, res=await(await fetch(db.sync.url,{method:'POST',body:JSON.stringify({date:'so-do',ups})})).json();
+    if(res.error)throw new Error(res.error);
+    pulled=Date.now();
+    if(send){if(db.lay.ts===ts){delete db.lay.dirty;store()}}
+    else{
+      const row=res.book.find(b=>b.k==='so-do');
+      if(row&&+row.in!==db.lay?.ts&&!db.lay?.dirty&&!drag&&!$('edlg').open){
+        T=cleanLayout(JSON.parse(row.note)); db.lay={ts:+row.in,t:T}; undos.length=0; $('undo').disabled=true; store(); draw();
+      }
+    }
+  }catch(e){$('stat').textContent='Chưa đồng bộ được sơ đồ bàn: '+e.message}
+  layBusy=false;
+  if(db.lay?.dirty&&db.lay.ts!==send?.ts)syncLayout();
+}
 $('copy').onclick=()=>{
-  const txt=T.map(t=>t[0]+':'+(db.pos[t[0]]||[t[1],t[2]]).join(',')).join(' ');
+  const txt=T.map(t=>{const b=box(t.u);return labelOf(t)+':'+b.x+','+b.y}).join(' ');
   navigator.clipboard.writeText(txt).then(()=>alert('Đã chép vị trí bàn.'),()=>prompt('Chép dòng này:',txt));
 };
 function fill(b){
@@ -230,7 +441,7 @@ function fill(b){
   $('pax').value=b?.pax||2; $('time').value=b?.time||hm(); $('table').value=b?b.tables.join('+'):cur;
 }
 function drawDialog(){
-  $('title').textContent='Bàn '+cur;
+  $('title').textContent='Bàn '+(byId(cur)?labelOf(byId(cur)):cur);
   $('rows').innerHTML=onTable(cur).map(card).join('')||(db.book.length?'<div>Bàn chưa có booking.</div>':'<div class="row">Máy này <b>chưa nhập danh sách booking</b>.<div class="btns"><button class="main" data-a="import">Dán danh sách</button></div></div>');
 }
 $('map').onclick=e=>{
@@ -239,7 +450,7 @@ $('map').onclick=e=>{
   cur=el.dataset.id; drawDialog(); fill(); $('dlg').showModal();
 };
 function checkIn(b){
-  const other=db.book.find(o=>o!==b&&o.st==='busy'&&o.tables.some(t=>b.tables.includes(t)));
+  const other=db.book.find(o=>o!==b&&o.st==='busy'&&o.tables.some(t=>b.tables.some(n=>resolve(n)===resolve(t))));
   if(other&&!confirm('Bàn đang có khách '+other.name+'. Vẫn check-in?'))return;
   b.st='busy'; b.in=hm(); b.out='';
 }
@@ -249,7 +460,7 @@ function act(e){
   if(what==='in')checkIn(b);
   if(what==='out'){b.st='done';b.out=hm()}
   if(what==='del'){if(!confirm('Huỷ booking của '+(b.name||'khách lẻ')+'?'))return true;db.book.splice(db.book.indexOf(b),1)}
-  if(what==='edit'){cur=b.tables[0];drawDialog();fill(b);if(!$('dlg').open)$('dlg').showModal();return true}
+  if(what==='edit'){cur=resolve(b.tables[0]);drawDialog();fill(b);if(!$('dlg').open)$('dlg').showModal();return true}
   save(); if($('dlg').open){drawDialog();fill()}
   return true;
 }
@@ -267,7 +478,7 @@ $('dlg').onclick=e=>{
   if(a==='import'){$('dlg').close();$('pdlg').showModal();return}
   if(a!=='close'){
     const list=tables($('table').value);
-    if(!list.length||list.some(id=>!T.some(t=>t[0]===id)))return alert('Mã bàn không có trên sơ đồ.');
+    if(!list.length||!list.every(known))return alert('Mã bàn không có trên sơ đồ.');
     let b=db.book.find(b=>b.k===edit);
     if(!b){b={k:Date.now()+'-'+Math.random().toString(36).slice(2,6),date:today(),st:'res',in:'',out:''};db.book.push(b)}
     Object.assign(b,{tables:list,name:$('name').value.trim(),phone:$('phone').value.trim(),note:$('note').value.trim(),dep:$('dep').value.trim(),off:$('off').value.trim(),pax:Math.max(1,+$('pax').value||1),time:$('time').value||hm()});
@@ -291,7 +502,10 @@ function parseLine(line){
   let s=' '+line.normalize('NFC')+' ';
   const take=re=>{const m=s.match(re);if(m)s=s.replace(m[0],' ');return m};
   take(/^\s*\d{1,2}[.)]?\s+(?=[NT]\d)/i);
-  const code=take(/^\s*([NT]\d+(?:\+[NT]\d+)*)/i);
+  // từ đầu dòng là tên bàn có trên sơ đồ (kể cả tên tự đặt), không thì đọc kiểu T1, T1+T2
+  const w=s.match(/^\s*(?:\d{1,2}[.)]?\s+)?([^\s,:;]+)/), named=w&&tables(w[1]).length&&tables(w[1]).every(known);
+  if(named)s=s.replace(w[0],' ');
+  const code=named?w:take(/^\s*([NT]\d+(?:\+[NT]\d+)*)/i);
   const off=take(/giảm(?:\s*giá)?\s*(\d+\s*%)/i), dep=take(/cọc\s*([\d.,]+\s*(?:k|tr|đ)?)(?![\p{L}\d])/iu);
   const kids=take(/(\d+)\s*lớn\s*\+\s*(\d+)\s*bé/i), pax=kids?null:take(/(\d+)\s*(?:pax|khách|người)/i);
   const time=take(/(?<!\d)([01]?\d|2[0-3])\s*[h:]\s*([0-5]\d)?(?![\p{L}\d])/iu);
@@ -299,7 +513,7 @@ function parseLine(line){
   const round=take(/\(?\s*\b(R\d)\b\s*\)?/i);
   if(!code||!time||!(pax||kids))return null;
   const list=tables(code[1]);
-  if(list.some(id=>!T.some(t=>t[0]===id)))return null;
+  if(!list.every(known))return null;
   return [code[1].toUpperCase(),s.replace(/[,;|()]/g,' ').replace(/\s+/g,' ').trim(),phone?phone[1]:'',
     kids?+kids[1]+ +kids[2]:+pax[1],time[1].padStart(2,'0')+':'+(time[2]||'00'),
     [round&&round[1].toUpperCase(),kids&&kids[0]].filter(Boolean).join(' · '),dep?dep[1]:'',off?off[1]:''];
@@ -338,10 +552,10 @@ $('link').onclick=()=>{
   if(url===null)return;
   if(!url.trim()){delete db.sync;delete db.sent;store();$('stat').textContent='Đã ngắt Google Sheet.';return}
   if(!url.startsWith('https://script.google.com/'))return alert('Link không đúng.');
-  db.sync={url:url.trim()}; delete db.sent; save();
+  db.sync={url:url.trim()}; delete db.sent; save(); pulled=0; syncLayout();
 };
-setInterval(()=>{if(!document.hidden)sync()},10000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+setInterval(()=>{if(!document.hidden){sync();syncLayout()}},10000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){sync();pulled=0;syncLayout()}});
 // link riêng cho nhân viên: ...#k=<mã triển khai> -> tự nối Google Sheet, không phải gõ gì
 function fromLink(){
   const m=location.hash.match(/^#k=([\w-]{20,})$/); if(!m)return;
@@ -349,9 +563,10 @@ function fromLink(){
   if(db.sync?.url!==url){db.sync={url};delete db.sent;store()}
   // giữ nguyên #k trên địa chỉ: lối tắt ngoài màn hình chính (iPhone) cần nó vì không dùng chung bộ nhớ với Safari
 }
-addEventListener('hashchange',()=>{fromLink();sync()});
+addEventListener('hashchange',()=>{fromLink();sync();pulled=0;syncLayout()});
 fromLink();
 if(window.BOOKING&&addBooking(window.BOOKING))save(); else{draw();sync()}
+syncLayout();
 </script>
 </body>
 </html>
