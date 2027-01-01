@@ -142,9 +142,9 @@ let cur,edit;
 const HOME={};
 function baseLayout(pos={}){
   return BASE.map(([id,bx,by,w,h,s])=>{
-    const [x,y]=pos[id]||[bx,by], n=h>=80?2:1;
+    const [x,y]=pos[id]||[bx,by], n=h>=100?3:h>=80?2:1;   // N8 dài: 3 bàn đơn
     HOME[id]=[bx,by];
-    return {id,u:Array.from({length:n},(_,i)=>({x,y:y+i*h/n,w,h:h/n,s:s/n,...(TB.includes(id)?{tb:1}:{})}))};
+    return {id,u:Array.from({length:n},(_,i)=>({x,y:y+i*h/n,w,h:h/n,s:n===3?[3,2,3][i]:s/n,...(TB.includes(id)?{tb:1}:{})}))};
   });
 }
 // chỉ nhận đúng kiểu dữ liệu, vì sơ đồ còn đến từ Google Sheet
