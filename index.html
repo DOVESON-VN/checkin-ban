@@ -156,6 +156,8 @@ function cleanLayout(a){
       if(Object.values(c).some(v=>!isFinite(v)))throw new Error('Sơ đồ hỏng');
       if(u.tb)c.tb=1; if(u.g)c.g=txt(u.g); if(u.of)c.of=txt(u.of); return c})};
     if(!o.u.length)throw new Error('Sơ đồ hỏng');
+    // sơ đồ lưu trước khi biết N8 gồm 3 bàn đơn: chia lại 2 nửa 55 thành 3, giữ nguyên chỗ
+    if(o.id==='N8'&&o.u.length===2&&o.u.every(u=>u.h===55&&u.s===4&&!u.g)){const {x,y}=o.u[0]; o.u=[3,2,3].map((n,i)=>({x,y:y+i*110/3,w:46,h:110/3,s:n}))}
     if(t.own)o.own=1; if(t.ok)o.ok=1; if(t.of)o.of=txt(t.of); return o});
   if(!out.length)throw new Error('Sơ đồ trống');
   return out;
